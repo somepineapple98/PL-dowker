@@ -1,0 +1,8 @@
+[package]
+name = "clarabel"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ndarray = "0.17.2"
+clarabel = "0"  
