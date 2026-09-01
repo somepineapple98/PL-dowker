@@ -1,8 +1,14 @@
 [package]
-name = "clarabel"
+name = "PL-dowker"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 ndarray = "0.17.2"
-clarabel = "0"  
+clarabel = "0.11.1"
+
+[profile.dev]
+debug-assertions = false
+
+[profile.dev.package.clarabel]
+opt-level = 3
