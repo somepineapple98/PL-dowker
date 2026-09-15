@@ -4,8 +4,117 @@ use clarabel::solver::*;
 use ndarray::{Array,Array1,Array2,Axis,ArrayView2};
 use ndarray_linalg::Inverse;
 use ndarray_stats::QuantileExt;
-use std::ops::BitAnd;
+use std::ops::{BitAnd,BitOr};
 use combinations::Combinations;
+
+pub fn simplex_to_points_filtration(
+    splx: ArrayView2<'_, f64>,
+    points: ArrayView2<'_, f64>,
+    if_clarabel_is_verbose: bool,
+) -> (Vec<f64>, f64) {
+    let dk: usize = splx.nrows();
+    let dn: usize = points.nrows();
+    
+    // if only creating a vertex, we know what to do regardless of splx
+    if dn==1 {
+        return simplex_to_vertex_filtration(splx,points.row(0).to_vec(),dk)
+    }
+
+    // if splx is just a node, we only need to calculate the max distance
+    if dk==1 {
+        let meet_point = &splx.row(0);
+        let mut dist: f64 = 0.0;
+        for x_ii in points.rows() {
+            let perp_array = meet_point-&x_ii;
+            let dist_ii = (perp_array).dot(&perp_array).sqrt();
+            if dist_ii > dist {
+                dist = dist_ii.clone();
+            }
+        }
+        return (meet_point.to_vec(),dist)
+    }
+
+    // if splx is an edge, we only need to look at pairwise cases
+    if dk==2 {
+        let X = splx.clone();
+        let dX = &X.row(1)-&X.row(0);
+        let norm_squared: f64 = dX.dot(&dX);
+
+        // check if the edge is merged at the same time as any of their points
+        let mut norm_dYii_sq = vec!();
+        let mut indices_to_check = vec!();
+        for ii in 0..dn {
+            let dY = &points.row(ii) - &X.row(0);
+            let dYdotdX = dY.dot(&dX);
+            let mut coeff = dYdotdX/norm_squared;
+            coeff = if coeff>0.0 {
+                            coeff.min(1.0)
+                        }
+                    else {
+                        0.0
+                    };   
+            let projected_point = &X.row(0) + coeff*&dX;
+            let perp_array = &points.row(ii)-&projected_point;
+            let dist_sq = (perp_array).dot(&perp_array);
+            let mut indices_to_check_ii = vec!();
+            for jj in 0..dn {
+                if ii!=jj {
+                    let perp_ii_jj = &points.row(jj)-&projected_point;
+                    let dist_sq_ii_jj = (perp_ii_jj).dot(&perp_ii_jj);
+                    if dist_sq_ii_jj>dist_sq {
+                        indices_to_check_ii.push(jj);
+                    }
+                }
+            }
+            if indices_to_check_ii.len()==0 {
+                return (projected_point.to_vec(),dist_sq.sqrt())
+            }
+            norm_dYii_sq.push(dY.dot(&dY));
+            indices_to_check.push(indices_to_check_ii.clone());
+        }
+
+        // now we test all pairs of points which form an edge later than their boundary vertices
+        for ii in 0..dn {
+            for jj in &indices_to_check[ii] {
+                if (*jj>ii).bitand(indices_to_check[*jj].contains(&ii)) {
+                    let dY = &points.row(*jj) - &points.row(ii);
+                    let denom = 2.*dY.dot(&dX);
+                    let num = norm_dYii_sq[*jj] - norm_dYii_sq[ii];
+                    let mut coeff = num/denom;
+                    coeff = if coeff>0.0 {
+                                    coeff.min(1.0)
+                                }
+                            else {
+                                0.0
+                            };   
+                    let projected_point = &X.row(0) + coeff*&dX;
+                    let perp_array = &points.row(ii)-&projected_point;
+                    let dist_sq = (perp_array).dot(&perp_array);
+                    let mut terminate_here = true;
+                    for kk in 0..dn {
+                        if (kk!=ii).bitor(kk!=*jj) {
+                            let perp_kk = &points.row(kk)-&projected_point;
+                            let dist_sq_kk = (perp_kk).dot(&perp_kk);
+                            if dist_sq_kk > dist_sq {
+                                terminate_here = false;
+                                break;
+                            }
+                        }
+                    }
+                    if terminate_here {
+                        return (projected_point.to_vec(),dist_sq.sqrt())
+                    }
+                }
+            }
+        }
+        return (vec![0.],0.)
+    }
+
+    // failing this, we can't avoid programming the solution
+    // currently just using the SOCP, but possibly faster to reduce to several QP's
+    let dim: usize = splx.ncols();
+    clarabel_filtration_value(splx, points, dn, dk, dim, if_clarabel_is_verbose)
+}
 
 pub fn edge_to_vertex_filtration(
     splx: ArrayView2<'_, f64>,
@@ -19,7 +128,7 @@ pub fn edge_to_vertex_filtration(
     let dX = &X.row(indices[1])-&X.row(indices[0]);
     let dY = &point_array - &X.row(indices[0]);
         
-    let norm_squared = dX.dot(&dX);
+    let norm_squared= dX.dot(&dX);
     let dYdotdX = dY.dot(&dX);
     let mut coeff = dYdotdX/norm_squared;
     coeff = if coeff>0.0 {
@@ -38,12 +147,11 @@ pub fn edge_to_vertex_filtration(
 pub fn clarabel_filtration_value(
     splx: ArrayView2<'_, f64>,
     points: ArrayView2<'_, f64>,
+    dn: usize,
+    dk: usize,
+    dim: usize,
     is_verbose: bool,
 ) -> (Vec<f64>, f64) {
-    let dk: usize = splx.nrows();
-    let dn: usize = points.nrows();
-    let dim: usize = splx.ncols();
-
     // SOCP has input y = [d lambda^T]^T where d is max distance and lambda are simplex coordinates
     // goal is to minimise d^2 - need to write this as 1/2 * y^T.P.y + q^T.y
     let mut colptr: Vec<usize> = vec![0, 1];
@@ -124,8 +232,8 @@ pub fn clarabel_filtration_value(
 pub fn simplex_to_vertex_filtration(
     splx: ArrayView2<'_, f64>,
     point: Vec<f64>,
+    dk: usize,
 ) -> (Vec<f64>, f64) {
-    let dk: usize = splx.nrows();
     let point_array= Array::from_vec(point.clone());
 
     if dk==1 {
