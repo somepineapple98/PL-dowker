@@ -8,12 +8,32 @@ use std::ops::{BitAnd,BitOr,Not};
 use std::cmp;
 use combinations::Combinations;
 
-pub fn full_filtration_from_simplex (
-    splx: ArrayView2<'_, f64>,
+pub fn full_filtration (
+    max_witness_simplices: Vec<Array2<f64>>,
     points: ArrayView2<'_, f64>,
     max_PH_dim: usize,
 ) -> Vec<(Vec<usize>, f64)> {
-    let n_points: usize = points.nrows();
+    let n_points = points.nrows();
+    let mut filtration: Vec<(Vec<usize>, f64)> = full_filtration_from_simplex(max_witness_simplices[0].view(), points, n_points, max_PH_dim);
+    let num_simplices = filtration.len();
+    for ii in 1..max_witness_simplices.len() {
+        let splx = max_witness_simplices[ii].clone();
+        let splx_filtration = full_filtration_from_simplex(splx.view(), points, n_points, max_PH_dim);
+        for jj in 0..num_simplices {
+            if splx_filtration[jj].1 < filtration[jj].1 {
+                filtration[jj] = splx_filtration[jj].clone();
+            }
+        }
+    }
+    return filtration;
+}
+
+pub fn full_filtration_from_simplex (
+    splx: ArrayView2<'_, f64>,
+    points: ArrayView2<'_, f64>,
+    n_points: usize,
+    max_PH_dim: usize,
+) -> Vec<(Vec<usize>, f64)> {
     let max_dim_iter = cmp::min(max_PH_dim+1,n_points);
     let mut filtration: Vec<(Vec<usize>, f64)> = vec!();
     let mut simplices_added: Vec<Vec<usize>> = vec!();
@@ -67,6 +87,7 @@ pub fn full_filtration_from_simplex (
         }
     }
 
+    filtration.sort_by(|(x1,_f1),(x2,_f2)| x1.partial_cmp(x2).unwrap());
     return filtration;
 }
 

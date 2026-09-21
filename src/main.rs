@@ -1,11 +1,15 @@
 #![allow(non_snake_case)]
 mod filtrations;
-use filtrations::full_filtration_from_simplex;
+use filtrations::full_filtration;
+
 use ndarray::Array2;
+use ndarray::Axis;
+use combinations::Combinations;
 
 fn main() {
     let sigma = [[0., 0., 0., 0.], [1., 0., 0., 1.], [0., 1., 0., 1.], [0., 0., 1., 1.]];
     let points = [[0.83, 0.34, 0.47, 0.27], [0.55, 0.05, 0.08, 0.33], [0.34, 0.81, 0.57, 0.76]]; // points being observed
+    let max_PH_dim: usize = 2;
 
     let sigma = Array2::from_shape_vec(
         (sigma.len(), sigma[0].len()),
@@ -19,9 +23,15 @@ fn main() {
     )
     .unwrap();
 
+    let mut max_simplices = vec!();
+    for indices in Combinations::new((0..sigma.nrows()).collect(),3) {
+        let max_splx = sigma.select(Axis(0), &indices).clone();
+        max_simplices.push(max_splx);
+    }
+
     println!(
         "{:?}",
-        full_filtration_from_simplex(sigma.view(), points.view(),2 as usize)
+        full_filtration(max_simplices, points.view(),max_PH_dim)
     );
 }
 
