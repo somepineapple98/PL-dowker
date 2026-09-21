@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 mod filtrations;
-use filtrations::simplex_to_points_filtration;
+use filtrations::full_filtration_from_simplex;
 use ndarray::Array2;
 
 fn main() {
@@ -19,10 +19,9 @@ fn main() {
     )
     .unwrap();
 
-
     println!(
         "{:?}",
-        simplex_to_points_filtration(sigma.view(), points.view(), false)
+        full_filtration_from_simplex(sigma.view(), points.view(),2 as usize)
     );
 }
 

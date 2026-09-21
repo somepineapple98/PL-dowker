@@ -4,8 +4,71 @@ use clarabel::solver::*;
 use ndarray::{Array,Array1,Array2,Axis,ArrayView2};
 use ndarray_linalg::Inverse;
 use ndarray_stats::QuantileExt;
-use std::ops::{BitAnd,BitOr};
+use std::ops::{BitAnd,BitOr,Not};
+use std::cmp;
 use combinations::Combinations;
+
+pub fn full_filtration_from_simplex (
+    splx: ArrayView2<'_, f64>,
+    points: ArrayView2<'_, f64>,
+    max_PH_dim: usize,
+) -> Vec<(Vec<usize>, f64)> {
+    let n_points: usize = points.nrows();
+    let max_dim_iter = cmp::min(max_PH_dim+1,n_points);
+    let mut filtration: Vec<(Vec<usize>, f64)> = vec!();
+    let mut simplices_added: Vec<Vec<usize>> = vec!();
+
+    // add simplices in ascending dimension
+    for dn in 1..(max_dim_iter+1) {
+        // sort through all combinations of indices
+        let index_list: Box<dyn Iterator<Item = Vec<usize>>> = if dn == n_points {
+            Box::new(std::iter::once((0..max_dim_iter).collect()))
+        } else {
+            Box::new(Combinations::new((0..max_dim_iter).collect(), dn))
+        };
+        for indices in index_list {
+            // check if simplex has been added already
+            if simplices_added.contains(&indices).not() {
+                // if new to filtration, save filtration value and simplex
+                let new_points = points.select(Axis(0), &indices);
+                let (witness,distance) = simplex_to_points_filtration(splx, new_points.clone().view(), false);
+                filtration.push((indices.clone(),distance.clone()));  
+                simplices_added.push(indices.clone());
+
+                // while here, we scan all indices which are already witnessed by the same witness point
+                let mut covered_points: Vec<usize> = vec!();
+                for (jj,other_point) in points.rows().into_iter().enumerate() {
+                    if indices.contains(&jj).not() {
+                        // if our witness already observes another point, add it to the list
+                        let perp_array = Array::from_vec(witness.clone()) - other_point.clone();
+                        if (perp_array).dot(&perp_array).sqrt() <= distance {
+                            covered_points.push(jj);
+                        }
+                    }
+                }
+                let num_covered = covered_points.len();
+                let max_iter_ii = cmp::min(num_covered,max_PH_dim+1-dn);
+                // now we add all cofaces which are observed by this witness point to our filtration
+                for nn in 1..(max_iter_ii+1) {
+                    let new_index_list: Box<dyn Iterator<Item = Vec<usize>>> = if nn == num_covered {
+                        Box::new(std::iter::once(covered_points.clone()))
+                    } else {
+                        Box::new(Combinations::new(covered_points.clone(), nn))
+                    };
+                    for mut new_indices in new_index_list {
+                        let mut sigma = indices.clone();
+                        sigma.append(&mut new_indices);
+                        sigma.sort();
+                        filtration.push((sigma.clone(),distance.clone()));
+                        simplices_added.push(sigma.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    return filtration;
+}
 
 pub fn simplex_to_points_filtration(
     splx: ArrayView2<'_, f64>,
@@ -288,7 +351,7 @@ pub fn simplex_to_vertex_filtration(
         }
     }
 
-    // now we check if higher dimensional facets are the closest
+    // now we check if edges are the closest
     for ii in 1..dk {
         // is projection onto [v0,vii] in between v0 and vii?
         if (vix_dot_vjk[0][0][ii]>=0.0).bitand(vix_dot_vjk[ii][0][ii]>=0.0) {
