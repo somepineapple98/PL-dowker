@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.8,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pl-dowker"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.23"]
+
+[tool.maturin]
+features = ["python"]
