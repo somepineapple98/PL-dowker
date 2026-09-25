@@ -1,24 +1,30 @@
 #![allow(non_snake_case)]
 use clarabel::algebra::*;
 use clarabel::solver::*;
-use ndarray::{Array,Array1,Array2,Axis,ArrayView2};
+use combinations::Combinations;
+use ndarray::{Array, Array1, Array2, ArrayView2, Axis};
 use ndarray_linalg::Inverse;
 use ndarray_stats::QuantileExt;
-use std::ops::{BitAnd,BitOr,Not};
 use std::cmp;
-use combinations::Combinations;
+use std::ops::{BitAnd, BitOr, Not};
 
-pub fn full_filtration (
+pub fn full_filtration(
     max_witness_simplices: Vec<Array2<f64>>,
     points: ArrayView2<'_, f64>,
     max_PH_dim: usize,
 ) -> Vec<(Vec<usize>, f64)> {
     let n_points = points.nrows();
-    let mut filtration: Vec<(Vec<usize>, f64)> = full_filtration_from_simplex(max_witness_simplices[0].view(), points, n_points, max_PH_dim);
+    let mut filtration: Vec<(Vec<usize>, f64)> = full_filtration_from_simplex(
+        max_witness_simplices[0].view(),
+        points,
+        n_points,
+        max_PH_dim,
+    );
     let num_simplices = filtration.len();
     for ii in 1..max_witness_simplices.len() {
         let splx = max_witness_simplices[ii].clone();
-        let splx_filtration = full_filtration_from_simplex(splx.view(), points, n_points, max_PH_dim);
+        let splx_filtration =
+            full_filtration_from_simplex(splx.view(), points, n_points, max_PH_dim);
         for jj in 0..num_simplices {
             if splx_filtration[jj].1 < filtration[jj].1 {
                 filtration[jj] = splx_filtration[jj].clone();
@@ -28,18 +34,18 @@ pub fn full_filtration (
     return filtration;
 }
 
-pub fn full_filtration_from_simplex (
+pub fn full_filtration_from_simplex(
     splx: ArrayView2<'_, f64>,
     points: ArrayView2<'_, f64>,
     n_points: usize,
     max_PH_dim: usize,
 ) -> Vec<(Vec<usize>, f64)> {
-    let max_dim_iter = cmp::min(max_PH_dim+1,n_points);
-    let mut filtration: Vec<(Vec<usize>, f64)> = vec!();
-    let mut simplices_added: Vec<Vec<usize>> = vec!();
+    let max_dim_iter = cmp::min(max_PH_dim + 1, n_points);
+    let mut filtration: Vec<(Vec<usize>, f64)> = vec![];
+    let mut simplices_added: Vec<Vec<usize>> = vec![];
 
     // add simplices in ascending dimension
-    for dn in 1..(max_dim_iter+1) {
+    for dn in 1..(max_dim_iter + 1) {
         // sort through all combinations of indices
         let index_list: Box<dyn Iterator<Item = Vec<usize>>> = if dn == n_points {
             Box::new(std::iter::once((0..max_dim_iter).collect()))
@@ -51,13 +57,14 @@ pub fn full_filtration_from_simplex (
             if simplices_added.contains(&indices).not() {
                 // if new to filtration, save filtration value and simplex
                 let new_points = points.select(Axis(0), &indices);
-                let (witness,distance) = simplex_to_points_filtration(splx, new_points.clone().view(), false);
-                filtration.push((indices.clone(),distance.clone()));  
+                let (witness, distance) =
+                    simplex_to_points_filtration(splx, new_points.clone().view(), false);
+                filtration.push((indices.clone(), distance.clone()));
                 simplices_added.push(indices.clone());
 
                 // while here, we scan all indices which are already witnessed by the same witness point
-                let mut covered_points: Vec<usize> = vec!();
-                for (jj,other_point) in points.rows().into_iter().enumerate() {
+                let mut covered_points: Vec<usize> = vec![];
+                for (jj, other_point) in points.rows().into_iter().enumerate() {
                     if indices.contains(&jj).not() {
                         // if our witness already observes another point, add it to the list
                         let perp_array = Array::from_vec(witness.clone()) - other_point.clone();
@@ -67,10 +74,11 @@ pub fn full_filtration_from_simplex (
                     }
                 }
                 let num_covered = covered_points.len();
-                let max_iter_ii = cmp::min(num_covered,max_PH_dim+1-dn);
+                let max_iter_ii = cmp::min(num_covered, max_PH_dim + 1 - dn);
                 // now we add all cofaces which are observed by this witness point to our filtration
-                for nn in 1..(max_iter_ii+1) {
-                    let new_index_list: Box<dyn Iterator<Item = Vec<usize>>> = if nn == num_covered {
+                for nn in 1..(max_iter_ii + 1) {
+                    let new_index_list: Box<dyn Iterator<Item = Vec<usize>>> = if nn == num_covered
+                    {
                         Box::new(std::iter::once(covered_points.clone()))
                     } else {
                         Box::new(Combinations::new(covered_points.clone(), nn))
@@ -79,7 +87,7 @@ pub fn full_filtration_from_simplex (
                         let mut sigma = indices.clone();
                         sigma.append(&mut new_indices);
                         sigma.sort();
-                        filtration.push((sigma.clone(),distance.clone()));
+                        filtration.push((sigma.clone(), distance.clone()));
                         simplices_added.push(sigma.clone());
                     }
                 }
@@ -87,7 +95,7 @@ pub fn full_filtration_from_simplex (
         }
     }
 
-    filtration.sort_by(|(x1,_f1),(x2,_f2)| x1.partial_cmp(x2).unwrap());
+    filtration.sort_by(|(x1, _f1), (x2, _f2)| x1.partial_cmp(x2).unwrap());
     return filtration;
 }
 
@@ -98,60 +106,55 @@ pub fn simplex_to_points_filtration(
 ) -> (Vec<f64>, f64) {
     let dk: usize = splx.nrows();
     let dn: usize = points.nrows();
-    
+
     // if only creating a vertex, we know what to do regardless of splx
-    if dn==1 {
-        return simplex_to_vertex_filtration(splx,points.row(0).to_vec(),dk)
+    if dn == 1 {
+        return simplex_to_vertex_filtration(splx, points.row(0).to_vec(), dk);
     }
 
     // if splx is just a node, we only need to calculate the max distance
-    if dk==1 {
+    if dk == 1 {
         let meet_point = &splx.row(0);
         let mut dist: f64 = 0.0;
         for x_ii in points.rows() {
-            let perp_array = meet_point-&x_ii;
+            let perp_array = meet_point - &x_ii;
             let dist_ii = (perp_array).dot(&perp_array).sqrt();
             if dist_ii > dist {
                 dist = dist_ii.clone();
             }
         }
-        return (meet_point.to_vec(),dist)
+        return (meet_point.to_vec(), dist);
     }
 
     // if splx is an edge, we only need to look at pairwise cases
-    if dk==2 {
+    if dk == 2 {
         let X = splx.clone();
-        let dX = &X.row(1)-&X.row(0);
+        let dX = &X.row(1) - &X.row(0);
         let norm_squared: f64 = dX.dot(&dX);
 
         // check if the edge is merged at the same time as any of their points
-        let mut norm_dYii_sq = vec!();
-        let mut indices_to_check = vec!();
+        let mut norm_dYii_sq = vec![];
+        let mut indices_to_check = vec![];
         for ii in 0..dn {
             let dY = &points.row(ii) - &X.row(0);
             let dYdotdX = dY.dot(&dX);
-            let mut coeff = dYdotdX/norm_squared;
-            coeff = if coeff>0.0 {
-                            coeff.min(1.0)
-                        }
-                    else {
-                        0.0
-                    };   
-            let projected_point = &X.row(0) + coeff*&dX;
-            let perp_array = &points.row(ii)-&projected_point;
+            let mut coeff = dYdotdX / norm_squared;
+            coeff = if coeff > 0.0 { coeff.min(1.0) } else { 0.0 };
+            let projected_point = &X.row(0) + coeff * &dX;
+            let perp_array = &points.row(ii) - &projected_point;
             let dist_sq = (perp_array).dot(&perp_array);
-            let mut indices_to_check_ii = vec!();
+            let mut indices_to_check_ii = vec![];
             for jj in 0..dn {
-                if ii!=jj {
-                    let perp_ii_jj = &points.row(jj)-&projected_point;
+                if ii != jj {
+                    let perp_ii_jj = &points.row(jj) - &projected_point;
                     let dist_sq_ii_jj = (perp_ii_jj).dot(&perp_ii_jj);
-                    if dist_sq_ii_jj>dist_sq {
+                    if dist_sq_ii_jj > dist_sq {
                         indices_to_check_ii.push(jj);
                     }
                 }
             }
-            if indices_to_check_ii.len()==0 {
-                return (projected_point.to_vec(),dist_sq.sqrt())
+            if indices_to_check_ii.len() == 0 {
+                return (projected_point.to_vec(), dist_sq.sqrt());
             }
             norm_dYii_sq.push(dY.dot(&dY));
             indices_to_check.push(indices_to_check_ii.clone());
@@ -160,24 +163,19 @@ pub fn simplex_to_points_filtration(
         // now we test all pairs of points which form an edge later than their boundary vertices
         for ii in 0..dn {
             for jj in &indices_to_check[ii] {
-                if (*jj>ii).bitand(indices_to_check[*jj].contains(&ii)) {
+                if (*jj > ii).bitand(indices_to_check[*jj].contains(&ii)) {
                     let dY = &points.row(*jj) - &points.row(ii);
-                    let denom = 2.*dY.dot(&dX);
+                    let denom = 2. * dY.dot(&dX);
                     let num = norm_dYii_sq[*jj] - norm_dYii_sq[ii];
-                    let mut coeff = num/denom;
-                    coeff = if coeff>0.0 {
-                                    coeff.min(1.0)
-                                }
-                            else {
-                                0.0
-                            };   
-                    let projected_point = &X.row(0) + coeff*&dX;
-                    let perp_array = &points.row(ii)-&projected_point;
+                    let mut coeff = num / denom;
+                    coeff = if coeff > 0.0 { coeff.min(1.0) } else { 0.0 };
+                    let projected_point = &X.row(0) + coeff * &dX;
+                    let perp_array = &points.row(ii) - &projected_point;
                     let dist_sq = (perp_array).dot(&perp_array);
                     let mut terminate_here = true;
                     for kk in 0..dn {
-                        if (kk!=ii).bitor(kk!=*jj) {
-                            let perp_kk = &points.row(kk)-&projected_point;
+                        if (kk != ii).bitor(kk != *jj) {
+                            let perp_kk = &points.row(kk) - &projected_point;
                             let dist_sq_kk = (perp_kk).dot(&perp_kk);
                             if dist_sq_kk > dist_sq {
                                 terminate_here = false;
@@ -186,12 +184,12 @@ pub fn simplex_to_points_filtration(
                         }
                     }
                     if terminate_here {
-                        return (projected_point.to_vec(),dist_sq.sqrt())
+                        return (projected_point.to_vec(), dist_sq.sqrt());
                     }
                 }
             }
         }
-        return (vec![0.],0.)
+        return (vec![0.], 0.);
     }
 
     // failing this, we can't avoid programming the solution
@@ -206,26 +204,21 @@ pub fn edge_to_vertex_filtration(
     indices: [usize; 2],
 ) -> (Vec<f64>, f64) {
     // call this function if you have simplified your simplex_to_vertex_filtration to a case where the simplex or facet is an edge
-    let point_array= Array::from_vec(point);
+    let point_array = Array::from_vec(point);
     let X = splx.clone();
 
-    let dX = &X.row(indices[1])-&X.row(indices[0]);
+    let dX = &X.row(indices[1]) - &X.row(indices[0]);
     let dY = &point_array - &X.row(indices[0]);
-        
-    let norm_squared= dX.dot(&dX);
-    let dYdotdX = dY.dot(&dX);
-    let mut coeff = dYdotdX/norm_squared;
-    coeff = if coeff>0.0 {
-                    coeff.min(1.0)
-                }
-            else {
-                0.0
-            };
 
-    let meet_point_array =  &X.row(indices[0]) + coeff*dX;
-    let perp_array = point_array-meet_point_array.clone();
+    let norm_squared = dX.dot(&dX);
+    let dYdotdX = dY.dot(&dX);
+    let mut coeff = dYdotdX / norm_squared;
+    coeff = if coeff > 0.0 { coeff.min(1.0) } else { 0.0 };
+
+    let meet_point_array = &X.row(indices[0]) + coeff * dX;
+    let perp_array = point_array - meet_point_array.clone();
     let dist = (perp_array).dot(&perp_array).sqrt();
-    (meet_point_array.to_vec(),dist)
+    (meet_point_array.to_vec(), dist)
 }
 
 pub fn clarabel_filtration_value(
@@ -267,7 +260,11 @@ pub fn clarabel_filtration_value(
 
     // add second order cone restrictions: ||sigma.lambda - x_i||<=d for each point x_i
     // for clarabel, need: [0 x_i^T]^T - block([[-1]],sigma).y is in the standard second order cone
-    let splx_transposed: ndarray::prelude::ArrayBase<ndarray::ViewRepr<&f64>, ndarray::prelude::Dim<[usize; 2]>, f64> = splx.t();
+    let splx_transposed: ndarray::prelude::ArrayBase<
+        ndarray::ViewRepr<&f64>,
+        ndarray::prelude::Dim<[usize; 2]>,
+        f64,
+    > = splx.t();
     let Acone: CscMatrix = CscMatrix::from(splx.columns());
     let Acone: CscMatrix = CscMatrix::blockdiag(&[&CscMatrix::from(&[[-1.]]), &Acone]).unwrap();
 
@@ -286,7 +283,7 @@ pub fn clarabel_filtration_value(
     // (dim+1)(n+1) second order cones (one cone for each point x_i for all dim coordinates + a distance coordinate)
     let mut cones: Vec<SupportedConeT<f64>> = vec![ZeroConeT(1), NonnegativeConeT(dk + 1)];
     for _ in 0..dn {
-        cones.push(SecondOrderConeT(dim+1));
+        cones.push(SecondOrderConeT(dim + 1));
     }
 
     // can now plug into clarabel and solve
@@ -318,31 +315,31 @@ pub fn simplex_to_vertex_filtration(
     point: Vec<f64>,
     dk: usize,
 ) -> (Vec<f64>, f64) {
-    let point_array= Array::from_vec(point.clone());
+    let point_array = Array::from_vec(point.clone());
 
-    if dk==1 {
+    if dk == 1 {
         // save the (single) vertex and the distance to the vertex
         let meet_point = splx.clone().row(0).to_vec();
-        let meet_point_array= Array::from_vec(meet_point.clone());
-        let perp_array = meet_point_array-point_array;
+        let meet_point_array = Array::from_vec(meet_point.clone());
+        let perp_array = meet_point_array - point_array;
         let dist = (perp_array).dot(&perp_array).sqrt();
-        return (meet_point,dist);
+        return (meet_point, dist);
     }
 
-    if dk==2 {
+    if dk == 2 {
         // project onto line segment between two boundary vertices
         // save the projected point and the max to this projected point
-        let indices: [usize; 2] = [0,1];
-        return edge_to_vertex_filtration(splx,point,indices);
+        let indices: [usize; 2] = [0, 1];
+        return edge_to_vertex_filtration(splx, point, indices);
     }
 
     // otherwise we proceed by induction on dimension, testing if facets of splx are the closest point
     let v0 = splx.row(0);
-    let mut vix = vec![&point_array-&v0];
-    let mut v0j = vec![&v0-&v0];
+    let mut vix = vec![&point_array - &v0];
+    let mut v0j = vec![&v0 - &v0];
     let mut v0x_dot_v0k = vec![0.0];
     for jj in 1..dk {
-        v0j.push(&splx.row(jj)-&v0);
+        v0j.push(&splx.row(jj) - &v0);
         v0x_dot_v0k.push(v0j[jj].dot(&vix[0]));
     }
     let mut vij = vec![v0j.clone()];
@@ -351,13 +348,13 @@ pub fn simplex_to_vertex_filtration(
 
     // check if the first vertex of splx is the closest point
     if *v0x_dot_v0k.iter().max_by(|a, b| a.total_cmp(b)).unwrap() <= 0.0 {
-        return (v0.to_vec(),vix[0].dot(&vix[0]).sqrt());
+        return (v0.to_vec(), vix[0].dot(&vix[0]).sqrt());
     }
 
     // now we check for all the other vertices of splx
     for ii in 1..dk {
         let vii = splx.row(ii);
-        vix.push(&point_array-&vii);
+        vix.push(&point_array - &vii);
         let mut viix_dot_v0k = vec![];
         for jj in 0..dk {
             viix_dot_v0k.push(v0j[jj].dot(&vix[ii]));
@@ -367,25 +364,35 @@ pub fn simplex_to_vertex_filtration(
         let viix_dot_v0ii = viix_dot_v0k[ii];
 
         // check if vertex ii is the closest point
-        if (viix_dot_v0ii>=0.0).bitand(*viix_dot_v0k.iter().max_by(|a, b| a.total_cmp(b)).unwrap()<=viix_dot_v0ii) {
-            return (vii.to_vec(),vix[ii].dot(&vix[ii]).sqrt());
+        if (viix_dot_v0ii >= 0.0)
+            .bitand(*viix_dot_v0k.iter().max_by(|a, b| a.total_cmp(b)).unwrap() <= viix_dot_v0ii)
+        {
+            return (vii.to_vec(), vix[ii].dot(&vix[ii]).sqrt());
         }
     }
 
     // now we check if edges are the closest
     for ii in 1..dk {
         // is projection onto [v0,vii] in between v0 and vii?
-        if (vix_dot_vjk[0][0][ii]>=0.0).bitand(vix_dot_vjk[ii][0][ii]>=0.0) {
-            let mut values_to_check = vec!();
+        if (vix_dot_vjk[0][0][ii] >= 0.0).bitand(vix_dot_vjk[ii][0][ii] >= 0.0) {
+            let mut values_to_check = vec![];
             for jj in 0..dk {
-                if jj!=ii {
-                    values_to_check.push(&vix_dot_vjk[0][0][jj]*&vij[0][ii].dot(&vij[0][ii]) - &vix_dot_vjk[0][0][ii]*&vij[0][ii].dot(&vij[0][jj]))
+                if jj != ii {
+                    values_to_check.push(
+                        &vix_dot_vjk[0][0][jj] * &vij[0][ii].dot(&vij[0][ii])
+                            - &vix_dot_vjk[0][0][ii] * &vij[0][ii].dot(&vij[0][jj]),
+                    )
                 }
             }
             // check if [v0,vii] is the closest facet to the point
-            if *values_to_check.iter().max_by(|a, b| a.total_cmp(b)).unwrap() <= 0.0 {
-                let indices: [usize; 2] = [0,ii];
-                return edge_to_vertex_filtration(splx,point,indices);
+            if *values_to_check
+                .iter()
+                .max_by(|a, b| a.total_cmp(b))
+                .unwrap()
+                <= 0.0
+            {
+                let indices: [usize; 2] = [0, ii];
+                return edge_to_vertex_filtration(splx, point, indices);
             }
         }
     }
@@ -393,72 +400,87 @@ pub fn simplex_to_vertex_filtration(
     // now we check all other edges
     for ii in 1..dk {
         let vii = splx.row(ii);
-        vij.push(vec!());
-        let mut vix_dot_vijj = vec!();
+        vij.push(vec![]);
+        let mut vix_dot_vijj = vec![];
         for jj in 0..dk {
-            vij[ii].push(&splx.row(jj)-&vii);
+            vij[ii].push(&splx.row(jj) - &vii);
             vix_dot_vijj.push(vij[ii][jj].dot(&vix[ii]));
-            if jj+1<ii {
-                vix_dot_vjk[ii].push(vec!());
+            if jj + 1 < ii {
+                vix_dot_vjk[ii].push(vec![]);
             }
         }
         vix_dot_vjk[ii].push(vix_dot_vijj.clone());
 
-        for jj in ii+1..dk {
+        for jj in ii + 1..dk {
             // is projection onto [vii,vjj] in between vii and vjj?
-            if (vix_dot_vjk[ii][0][jj]>=vix_dot_vjk[ii][0][ii]).bitand(vix_dot_vjk[jj][0][ii]>=vix_dot_vjk[jj][0][jj]) {
-                let mut values_to_check = vec!();
+            if (vix_dot_vjk[ii][0][jj] >= vix_dot_vjk[ii][0][ii])
+                .bitand(vix_dot_vjk[jj][0][ii] >= vix_dot_vjk[jj][0][jj])
+            {
+                let mut values_to_check = vec![];
                 for kk in 0..dk {
-                    if (kk!=ii).bitand(kk!=jj) {
-                        values_to_check.push(&vix_dot_vjk[ii][ii][kk]*&vij[ii][jj].dot(&vij[ii][jj]) - &vix_dot_vjk[ii][ii][jj]*&vij[ii][kk].dot(&vij[ii][jj]))
+                    if (kk != ii).bitand(kk != jj) {
+                        values_to_check.push(
+                            &vix_dot_vjk[ii][ii][kk] * &vij[ii][jj].dot(&vij[ii][jj])
+                                - &vix_dot_vjk[ii][ii][jj] * &vij[ii][kk].dot(&vij[ii][jj]),
+                        )
                     }
                 }
                 // check if [vii,vjj] is the closest facet to the point
-                if *values_to_check.iter().max_by(|a, b| a.total_cmp(b)).unwrap() <= 0.0 {
-                    let indices: [usize; 2] = [ii,jj];
-                    return edge_to_vertex_filtration(splx,point,indices);
+                if *values_to_check
+                    .iter()
+                    .max_by(|a, b| a.total_cmp(b))
+                    .unwrap()
+                    <= 0.0
+                {
+                    let indices: [usize; 2] = [ii, jj];
+                    return edge_to_vertex_filtration(splx, point, indices);
                 }
             }
         }
     }
 
     // now we check higher dimensional simplices
-    let mut vij_dot_vik  = vec!();
+    let mut vij_dot_vik = vec![];
     let dim: usize = splx.ncols();
-    for ll in 3..dk {// the dimension of each facet
-        for indices in Combinations::new((0..dk).collect(),ll) {
+    for ll in 3..dk {
+        // the dimension of each facet
+        for indices in Combinations::new((0..dk).collect(), ll) {
             let ii = indices[0];
             let remaining_indices = indices[1..ll].to_vec();
 
-            if vij_dot_vik.len()==ii {
-                let mut viij_dot_viik: Array2<f64> = Array2::zeros((dk,dk),);
+            if vij_dot_vik.len() == ii {
+                let mut viij_dot_viik: Array2<f64> = Array2::zeros((dk, dk));
                 for jj in 0..dk {
                     for kk in 0..dk {
-                        if kk>=jj {
-                            viij_dot_viik[[jj,kk]] = vij[ii][kk].dot(&vij[ii][jj]);
-                        }
-                        else {
-                            viij_dot_viik[[jj,kk]] = viij_dot_viik[[kk,jj]];
+                        if kk >= jj {
+                            viij_dot_viik[[jj, kk]] = vij[ii][kk].dot(&vij[ii][jj]);
+                        } else {
+                            viij_dot_viik[[jj, kk]] = viij_dot_viik[[kk, jj]];
                         }
                     }
                 }
                 vij_dot_vik.push(viij_dot_viik.clone());
             }
 
-            let inner_matrix = vij_dot_vik[ii].select(Axis(0),&remaining_indices).select(Axis(1),&remaining_indices).inv().unwrap();
-            let right_matrix: Array1<f64> = Array1::from_vec(vix_dot_vjk[ii][ii].clone()).select(Axis(0),&remaining_indices);
+            let inner_matrix = vij_dot_vik[ii]
+                .select(Axis(0), &remaining_indices)
+                .select(Axis(1), &remaining_indices)
+                .inv()
+                .unwrap();
+            let right_matrix: Array1<f64> =
+                Array1::from_vec(vix_dot_vjk[ii][ii].clone()).select(Axis(0), &remaining_indices);
             let coords = inner_matrix.dot(&right_matrix);
             // does projection land in the facet?
 
-            if (coords.sum()<=1.0).bitand(*coords.min().unwrap()>=0.0) {
-                let mut left_matrix: Array2<f64> = Array2::zeros((dim, ll-1));
+            if (coords.sum() <= 1.0).bitand(*coords.min().unwrap() >= 0.0) {
+                let mut left_matrix: Array2<f64> = Array2::zeros((dim, ll - 1));
                 for jj in 0..dim {
                     for (kk, idx) in remaining_indices.clone().into_iter().enumerate() {
-                        left_matrix[[jj,kk]] = vij[ii][idx][jj];
+                        left_matrix[[jj, kk]] = vij[ii][idx][jj];
                     }
                 }
                 let perp_array = &vix[ii] - &left_matrix.dot(&coords);
-                let mut values_to_check: Vec<f64> = vec!();
+                let mut values_to_check: Vec<f64> = vec![];
                 for kk in 0..dk {
                     if remaining_indices.contains(&kk) {
                         values_to_check.push(0.0);
@@ -467,10 +489,15 @@ pub fn simplex_to_vertex_filtration(
                     }
                 }
                 // check if facet is the closest to the point
-                if *values_to_check.iter().max_by(|a, b| a.total_cmp(b)).unwrap() <= 0.0 {
-                    let meet_point_array = &point_array-&perp_array;
+                if *values_to_check
+                    .iter()
+                    .max_by(|a, b| a.total_cmp(b))
+                    .unwrap()
+                    <= 0.0
+                {
+                    let meet_point_array = &point_array - &perp_array;
                     let dist = (perp_array).dot(&perp_array).sqrt();
-                    return (meet_point_array.to_vec(),dist);
+                    return (meet_point_array.to_vec(), dist);
                 }
             }
         }
@@ -478,34 +505,37 @@ pub fn simplex_to_vertex_filtration(
 
     // if we reach the full simplex, we just need to project onto the same hyperplane
     let remaining_indices: Vec<usize> = (1..dk).collect();
-    if dk==3 { // some cleanup if vij_dot_vik is empty because splx is a 2-simplex
-        let mut v0j_dot_v0k: Array2<f64> = Array2::zeros((dk,dk),);
+    if dk == 3 {
+        // some cleanup if vij_dot_vik is empty because splx is a 2-simplex
+        let mut v0j_dot_v0k: Array2<f64> = Array2::zeros((dk, dk));
         for jj in 0..dk {
             for kk in 0..dk {
-                if kk>=jj {
-                    v0j_dot_v0k[[jj,kk]] = vij[0][kk].dot(&vij[0][jj]);
-                }
-                else {
-                    v0j_dot_v0k[[jj,kk]] = v0j_dot_v0k[[kk,jj]];
+                if kk >= jj {
+                    v0j_dot_v0k[[jj, kk]] = vij[0][kk].dot(&vij[0][jj]);
+                } else {
+                    v0j_dot_v0k[[jj, kk]] = v0j_dot_v0k[[kk, jj]];
                 }
             }
         }
         vij_dot_vik.push(v0j_dot_v0k.clone());
     }
-    let inner_matrix = vij_dot_vik[0].select(Axis(0),&remaining_indices).select(Axis(1),&remaining_indices).inv().unwrap();
-    let right_matrix: Array1<f64> = Array1::from_vec(vix_dot_vjk[0][0].clone()).select(Axis(0),&remaining_indices);
-    let mut left_matrix: Array2<f64> = Array2::zeros((dim, dk-1));
+    let inner_matrix = vij_dot_vik[0]
+        .select(Axis(0), &remaining_indices)
+        .select(Axis(1), &remaining_indices)
+        .inv()
+        .unwrap();
+    let right_matrix: Array1<f64> =
+        Array1::from_vec(vix_dot_vjk[0][0].clone()).select(Axis(0), &remaining_indices);
+    let mut left_matrix: Array2<f64> = Array2::zeros((dim, dk - 1));
     for jj in 0..dim {
         for (kk, idx) in remaining_indices.clone().into_iter().enumerate() {
-            left_matrix[[jj,kk]] = vij[0][idx][jj];
+            left_matrix[[jj, kk]] = vij[0][idx][jj];
         }
     }
     let mut meet_point_array = left_matrix.dot(&inner_matrix).dot(&right_matrix);
     meet_point_array = meet_point_array + v0;
     let meet_point = meet_point_array.clone().to_vec();
-    let perp_array = &meet_point_array-&point_array;
+    let perp_array = &meet_point_array - &point_array;
     let dist = (perp_array).dot(&perp_array).sqrt();
-    return (meet_point,dist);
+    return (meet_point, dist);
 }
-
-
