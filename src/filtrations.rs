@@ -40,7 +40,7 @@ pub fn full_filtration_from_simplex(
     n_points: usize,
     max_PH_dim: usize,
 ) -> Vec<(Vec<usize>, f64)> {
-    let max_dim_iter = cmp::min(max_PH_dim + 1, n_points);
+    let max_dim_iter = cmp::min(max_PH_dim + 2, n_points);
     let mut filtration: Vec<(Vec<usize>, f64)> = vec![];
     let mut simplices_added: Vec<Vec<usize>> = vec![];
 
@@ -48,9 +48,9 @@ pub fn full_filtration_from_simplex(
     for dn in 1..(max_dim_iter + 1) {
         // sort through all combinations of indices
         let index_list: Box<dyn Iterator<Item = Vec<usize>>> = if dn == n_points {
-            Box::new(std::iter::once((0..max_dim_iter).collect()))
+            Box::new(std::iter::once((0..n_points).collect()))
         } else {
-            Box::new(Combinations::new((0..max_dim_iter).collect(), dn))
+            Box::new(Combinations::new((0..n_points).collect(), dn))
         };
         for indices in index_list {
             // check if simplex has been added already
@@ -74,7 +74,7 @@ pub fn full_filtration_from_simplex(
                     }
                 }
                 let num_covered = covered_points.len();
-                let max_iter_ii = cmp::min(num_covered, max_PH_dim + 1 - dn);
+                let max_iter_ii = cmp::min(num_covered, max_PH_dim + 2 - dn);
                 // now we add all cofaces which are observed by this witness point to our filtration
                 for nn in 1..(max_iter_ii + 1) {
                     let new_index_list: Box<dyn Iterator<Item = Vec<usize>>> = if nn == num_covered
@@ -87,8 +87,10 @@ pub fn full_filtration_from_simplex(
                         let mut sigma = indices.clone();
                         sigma.append(&mut new_indices);
                         sigma.sort();
-                        filtration.push((sigma.clone(), distance.clone()));
-                        simplices_added.push(sigma.clone());
+                        if simplices_added.contains(&sigma).not() {
+                            filtration.push((sigma.clone(), distance.clone()));
+                            simplices_added.push(sigma.clone());
+                        }
                     }
                 }
             }
