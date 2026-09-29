@@ -5,12 +5,12 @@ from itertools import product
 from scipy.spatial import Delaunay
 import gudhi as gd
 
-n = 30
+n = 100
 d = 3
 max_PH_dim = d-1
 
 """
-Compare PH(Dpwker(X,K)) with PH(Cech(X)): the bottleneck distance should be bounded by Clarabel accuracy
+Compare PH(Dowker(X,K)) with PH(Cech(X)): the bottleneck distance should be bounded by Clarabel accuracy
     -- X is a point cloud of n points on [0,1]^d
     -- K is a triangulation of [0,1]^d
 
@@ -37,9 +37,9 @@ bc_alpha = st_alpha.persistence()
 
 ### calculate and return bottleneck distance
 ### note: need to square dowker filtration values to compare with alpha
-def d_bottleneck(bc_dowker,bc_alpha,dims=[]):
+def d_bottleneck(bc_dowker,bc_alpha,dims=list(range(max_PH_dim+1))):
     bars_dowker = [[b**2,d**2] for dim,(b,d) in bc_dowker if dim in dims]
     bars_alpha = [list(bar) for dim,bar in bc_alpha if dim in dims]
     return gd.bottleneck_distance(bars_dowker,bars_alpha)
 
-print(d_bottleneck(bc_alpha,bc_dowker))
+print(d_bottleneck(bc_dowker,bc_alpha))
