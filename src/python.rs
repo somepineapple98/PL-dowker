@@ -42,6 +42,7 @@ fn full_filtration_from_simplex(
     Ok(filtrations::full_filtration_from_simplex(
         splx,
         points,
+        splx.nrows(),
         points.nrows(),
         resolve_max_dim(max_PH_dim, points.nrows()),
     ))

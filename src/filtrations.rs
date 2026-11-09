@@ -2,13 +2,13 @@
 use clarabel::algebra::*;
 use clarabel::solver::*;
 use combinations::Combinations;
-use ndarray::{Array, Array1, Array2, ArrayView2, Axis};
+use ndarray::{Array, Array1, Array2, ArrayView2, Axis, ArrayView1};
 use ndarray_linalg::Inverse;
 use ndarray_stats::QuantileExt;
 use std::cmp;
 use std::ops::{BitAnd, BitOr};
 
-use std::time::Instant;
+//use std::time::Instant;
 use std::collections::BTreeSet;
 
 pub fn full_filtration(
@@ -16,23 +16,22 @@ pub fn full_filtration(
     points: ArrayView2<'_, f64>,
     max_PH_dim: usize,
 ) -> Vec<(Vec<usize>, f64)> {
-    ////////// let time_now = Instant::now();
+    //let time_now = Instant::now();
     
     let n_points = points.nrows();
-    let mut filtration: Vec<(Vec<usize>, f64)> = full_filtration_from_simplex(
-        max_witness_simplices[0].view(),
-        points,
-        n_points,
-        max_PH_dim,
-    );
+
+    let dk = max_witness_simplices[0].nrows();
+    let splx = max_witness_simplices[0].view();
+    let mut filtration: Vec<(Vec<usize>, f64)> = if dk>1 {full_filtration_from_simplex(splx,points,dk,n_points,max_PH_dim)} else {full_filtration_from_point(splx.row(0),points, n_points, max_PH_dim)};
     
-    ////////// let elapsed_time = time_now.elapsed();
-    ////////// println!("1st simplex took {}ms", elapsed_time.as_millis());
+    //let elapsed_time = time_now.elapsed();
+    //println!("1st simplex took {}ms", elapsed_time.as_millis());
 
     let num_simplices = filtration.len();
     for ii in 1..max_witness_simplices.len() {
-        let splx = max_witness_simplices[ii].clone();
-        let splx_filtration = full_filtration_from_simplex(splx.view(), points, n_points, max_PH_dim);
+        let splx = max_witness_simplices[ii].view();
+        let dk = splx.nrows();
+        let splx_filtration = if dk>1 {full_filtration_from_simplex(splx,points,dk,n_points,max_PH_dim)} else {full_filtration_from_point(splx.row(0), points, n_points, max_PH_dim)};
         for jj in 0..num_simplices {
             if splx_filtration[jj].1 < filtration[jj].1 {
                 filtration[jj] = splx_filtration[jj].clone();
@@ -42,9 +41,46 @@ pub fn full_filtration(
     return filtration;
 }
 
+pub fn full_filtration_from_point(
+    vtx: ArrayView1<f64>,
+    points: ArrayView2<'_, f64>,
+    n_points: usize,
+    max_PH_dim: usize,
+) -> Vec<(Vec<usize>, f64)> {
+    let max_dim_iter = cmp::min(max_PH_dim + 2, n_points);
+    let mut filtration: Vec<(Vec<usize>, f64)> = vec![];
+
+    let mut distances = vec!();
+    for row in points.rows() {
+        let perp_array = &row-&vtx;
+        let dist = perp_array.dot(&perp_array).sqrt();
+        distances.push(dist);
+    }
+    // add simplices in ascending dimension
+        for dn in 1..(max_dim_iter + 1) {
+
+            // sort through all combinations of indices
+            let index_list: Box<dyn Iterator<Item = Vec<usize>>> = if dn == n_points {
+                Box::new(std::iter::once((0..n_points).collect()))
+            } else {
+                Box::new(Combinations::new((0..n_points).collect(), dn))
+            };
+
+              for indices in index_list { 
+                let mut max_distance: f64 = distances[indices[0]];
+                for ii in 1..indices.len() {
+                    max_distance = max_distance.max(distances[indices[ii]]);
+                }
+                filtration.push((indices,max_distance))
+            }
+        }
+    return filtration;
+}
+
 pub fn full_filtration_from_simplex(
     splx: ArrayView2<'_, f64>,
     points: ArrayView2<'_, f64>,
+    dk: usize,
     n_points: usize,
     max_PH_dim: usize,
 ) -> Vec<(Vec<usize>, f64)> {
@@ -62,31 +98,32 @@ pub fn full_filtration_from_simplex(
             Box::new(Combinations::new((0..n_points).collect(), dn))
         };
 
-        ////////// let mut counter = 0;
-        ////////// let mut computation_time = 0;
-        ////////// let mut checking_time = 0;
-        ////////// let mut sweeping_time = 0;
-        ////////// let mut num_sweeps = 0;
+        //let mut counter = 0;
+        //let mut computation_time = 0;
+        //let mut checking_time = 0;
+        //let mut sweeping_time = 0;
+        //let mut num_sweeps = 0;
+        //let mut num_checks = 0;
 
         for indices in index_list {
             // check if simplex has been added already
             if !simplex_heap.contains(&indices) {
 
-                ////////// let compute_time = Instant::now();
-                ////////// counter += 1;
+                //let compute_time = Instant::now();
+                //counter += 1;
 
                 // if new to filtration, save filtration value and simplex
                 let new_points = points.select(Axis(0), &indices);
                 let (witness, distance) =
-                    simplex_to_points_filtration_bypass_lower_dims(splx, new_points.view());
+                    simplex_to_points_filtration_bypass_lower_dims(splx, new_points.view(),dk);
                 filtration.push((indices.clone(), distance));
                 simplex_heap.insert(indices.clone());
 
-                ////////// computation_time += compute_time.elapsed().as_micros();
+                //computation_time += compute_time.elapsed().as_micros();
 
                 if dn<max_dim_iter {
                     
-                    ////////// let check_time = Instant::now();
+                    //let check_time = Instant::now();
 
                     // while here, we scan all indices which are already witnessed by the same witness point
                     let witness_array = Array::from_vec(witness);
@@ -99,42 +136,52 @@ pub fn full_filtration_from_simplex(
                                 // if our witness already observes another point, add it to the list
                                 let perp_array = witness_array.clone() - other_point.clone();
                                 if (perp_array).dot(&perp_array) <= dist_sq {
+                                    //////
+                                    ////// double check we don't double-count if eg 2 points equidistant from the same meet point
+                                    //////
                                     covered_points.push(jj);
+
+                                    //num_checks += 1;
+                                    let mut sigma = indices.clone();
+                                    sigma.push(jj);
+                                    sigma.sort();
+                                    filtration.push((sigma.clone(), distance));
+                                    simplex_heap.insert(sigma.clone());
                                 }
                             }
                         }
                     }
                     
-                    ////////// checking_time += check_time.elapsed().as_micros();
-                    ////////// let sweep_time = Instant::now();
+                    //checking_time += check_time.elapsed().as_micros();
+                    //let sweep_time = Instant::now();
+                    if dn < max_dim_iter-1 {
+                        let num_covered = covered_points.len();
+                        let max_iter_ii = cmp::min(num_covered, max_dim_iter - dn);
+                        // now we add all cofaces which are observed by this witness point to our filtration
+                        for nn in 2..(max_iter_ii + 1) {
+                            let new_index_list: Box<dyn Iterator<Item = Vec<usize>>> = if nn == num_covered
+                            {
+                                Box::new(std::iter::once(covered_points.clone()))
+                            } else {
+                                Box::new(Combinations::new(covered_points.clone(), nn))
+                            };
+                            for mut sigma in new_index_list {
+                                //num_sweeps += 1;
 
-                    let num_covered = covered_points.len();
-                    let max_iter_ii = cmp::min(num_covered, max_dim_iter - dn);
-                    // now we add all cofaces which are observed by this witness point to our filtration
-                    for nn in 1..(max_iter_ii + 1) {
-                        let new_index_list: Box<dyn Iterator<Item = Vec<usize>>> = if nn == num_covered
-                        {
-                            Box::new(std::iter::once(covered_points.clone()))
-                        } else {
-                            Box::new(Combinations::new(covered_points.clone(), nn))
-                        };
-                        for mut sigma in new_index_list {
-                            ////////// num_sweeps += 1;
+                                sigma.append(&mut indices.clone());
+                                sigma.sort();
 
-                            sigma.append(&mut indices.clone());
-                            sigma.sort();
-
-                            filtration.push((sigma.clone(), distance));
-                            simplex_heap.insert(sigma.clone());
+                                filtration.push((sigma.clone(), distance));
+                                simplex_heap.insert(sigma.clone());
+                            }
                         }
                     }
-
-                    ////////// sweeping_time += sweep_time.elapsed().as_micros();
+                    //sweeping_time += sweep_time.elapsed().as_micros();
                 }
             }
         }
 
-        ////////// println!("--- {} computations of {}-simplices took {}μs computation time, {}μs checking time and {}μs sweeping time (for {} cofaces)", counter, dn-1, computation_time, checking_time, sweeping_time, num_sweeps);
+        //println!("--- {} computations of {}-simplices took {}μs computation time, {}μs checking time (with {} codimension-1 cofaces added) and {}μs sweeping time (for {} cofaces)", counter, dn-1, computation_time, checking_time, num_checks, sweeping_time, num_sweeps);
     }
 
     filtration.sort_by(|(x1, _f1), (x2, _f2)| x1.partial_cmp(x2).unwrap());
@@ -144,8 +191,8 @@ pub fn full_filtration_from_simplex(
 pub fn simplex_to_points_filtration_bypass_lower_dims(
     splx: ArrayView2<'_, f64>,
     points: ArrayView2<'_, f64>,
+    dk: usize,
 ) -> (Vec<f64>, f64) {
-    let dk = splx.nrows();
     let dn = points.nrows();
 
     // if only creating a vertex, we know what to do regardless of splx
@@ -154,16 +201,16 @@ pub fn simplex_to_points_filtration_bypass_lower_dims(
     }
 
     // if splx is just a node, we only need to calculate the max distance
-    if dk == 1 {
-        let meet_point = &splx.row(0);
-        let mut dist_sq: f64 = 0.0;
-        for x_ii in points.rows() {
-            let perp_array = meet_point - &x_ii;
-            let dist_ii_sq = (perp_array).dot(&perp_array);
-            dist_sq = dist_sq.max(dist_ii_sq);
-        }
-        return (meet_point.to_vec(), dist_sq.sqrt());
-    }
+    //if dk == 1 {
+    //    let meet_point = &splx.row(0);
+    //    let mut dist_sq: f64 = 0.0;
+    //    for x_ii in points.rows() {
+    //        let perp_array = meet_point - &x_ii;
+    //        let dist_ii_sq = (perp_array).dot(&perp_array);
+    //        dist_sq = dist_sq.max(dist_ii_sq);
+    //    }
+    //    return (meet_point.to_vec(), dist_sq.sqrt());
+    //}
 
     // if splx is an edge, we only need to look at pairwise cases
     if dk == 2 {
@@ -184,8 +231,7 @@ pub fn simplex_to_points_filtration_bypass_lower_dims(
                 let norm_xyjj_sq = dXY[jj].dot(&dXY[jj]);
                 let num = norm_xyjj_sq - norm_xyii_sq;
                 let denom = 2. * dY.dot(&dX);
-                let mut coeff = num / denom;
-                coeff = if coeff > 0.0 { coeff.min(1.0) } else { 0.0 };
+                let coeff = num / denom;
 
                 let meet_point = &x0 + coeff * &dX;
                 let perp_array = &Y[ii] - &meet_point;
