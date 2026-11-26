@@ -6,9 +6,9 @@ use ndarray::{Array, Array1, Array2, ArrayView2, Axis, ArrayView1};
 use ndarray_linalg::Inverse;
 use ndarray_stats::QuantileExt;
 use std::cmp;
+use std::collections::HashMap;
 use std::ops::{BitAnd, BitOr};
 
-//use std::time::Instant;
 use std::collections::BTreeSet;
 
 pub fn full_filtration(
@@ -16,16 +16,16 @@ pub fn full_filtration(
     points: ArrayView2<'_, f64>,
     max_PH_dim: usize,
 ) -> Vec<(Vec<usize>, f64)> {
-    //let time_now = Instant::now();
+    //////
+    ////// TODO: rewrite all of this so instead of (loop max-simplices of K) -> (loop Dowker simplices) -> (sweep cofaces)
+    //////          we do (loop Dowker simplices) -> (loop max-simplices of K) -> sweep
+    //////
     
     let n_points = points.nrows();
 
     let dk = max_witness_simplices[0].nrows();
     let splx = max_witness_simplices[0].view();
     let mut filtration: Vec<(Vec<usize>, f64)> = if dk>1 {full_filtration_from_simplex(splx,points,dk,n_points,max_PH_dim)} else {full_filtration_from_point(splx.row(0),points, n_points, max_PH_dim)};
-    
-    //let elapsed_time = time_now.elapsed();
-    //println!("1st simplex took {}ms", elapsed_time.as_millis());
 
     let num_simplices = filtration.len();
     for ii in 1..max_witness_simplices.len() {
@@ -85,8 +85,13 @@ pub fn full_filtration_from_simplex(
     max_PH_dim: usize,
 ) -> Vec<(Vec<usize>, f64)> {
     let max_dim_iter = cmp::min(max_PH_dim + 2, n_points);
+    //////
+    ////// TODO: check at some point if saving filtration as hashmap is faster
+    ////// TODO: better way to store simplices -- probably initiate simplex heap as vector of BTrees of n-simplices and _remove_ simplices if swept
+    //////
     let mut filtration: Vec<(Vec<usize>, f64)> = vec![];
     let mut simplex_heap: BTreeSet<Vec<usize>> = BTreeSet::new();
+    let mut found_duplicate: bool = false;
 
     // add simplices in ascending dimension
     for dn in 1..(max_dim_iter + 1) {
@@ -98,20 +103,9 @@ pub fn full_filtration_from_simplex(
             Box::new(Combinations::new((0..n_points).collect(), dn))
         };
 
-        //let mut counter = 0;
-        //let mut computation_time = 0;
-        //let mut checking_time = 0;
-        //let mut sweeping_time = 0;
-        //let mut num_sweeps = 0;
-        //let mut num_checks = 0;
-
         for indices in index_list {
             // check if simplex has been added already
             if !simplex_heap.contains(&indices) {
-
-                //let compute_time = Instant::now();
-                //counter += 1;
-
                 // if new to filtration, save filtration value and simplex
                 let new_points = points.select(Axis(0), &indices);
                 let (witness, distance) =
@@ -119,12 +113,7 @@ pub fn full_filtration_from_simplex(
                 filtration.push((indices.clone(), distance));
                 simplex_heap.insert(indices.clone());
 
-                //computation_time += compute_time.elapsed().as_micros();
-
                 if dn<max_dim_iter {
-                    
-                    //let check_time = Instant::now();
-
                     // while here, we scan all indices which are already witnessed by the same witness point
                     let witness_array = Array::from_vec(witness);
                     let dist_sq = distance*distance;
@@ -136,24 +125,20 @@ pub fn full_filtration_from_simplex(
                                 // if our witness already observes another point, add it to the list
                                 let perp_array = witness_array.clone() - other_point.clone();
                                 if (perp_array).dot(&perp_array) <= dist_sq {
-                                    //////
-                                    ////// double check we don't double-count if eg 2 points equidistant from the same meet point
-                                    //////
                                     covered_points.push(jj);
-
-                                    //num_checks += 1;
+                                    
                                     let mut sigma = indices.clone();
                                     sigma.push(jj);
                                     sigma.sort();
                                     filtration.push((sigma.clone(), distance));
-                                    simplex_heap.insert(sigma.clone());
+                                    if !simplex_heap.insert(sigma.clone()) {
+                                        found_duplicate = true;
+                                    }
                                 }
                             }
                         }
                     }
                     
-                    //checking_time += check_time.elapsed().as_micros();
-                    //let sweep_time = Instant::now();
                     if dn < max_dim_iter-1 {
                         let num_covered = covered_points.len();
                         let max_iter_ii = cmp::min(num_covered, max_dim_iter - dn);
@@ -166,8 +151,6 @@ pub fn full_filtration_from_simplex(
                                 Box::new(Combinations::new(covered_points.clone(), nn))
                             };
                             for mut sigma in new_index_list {
-                                //num_sweeps += 1;
-
                                 sigma.append(&mut indices.clone());
                                 sigma.sort();
 
@@ -176,14 +159,21 @@ pub fn full_filtration_from_simplex(
                             }
                         }
                     }
-                    //sweeping_time += sweep_time.elapsed().as_micros();
                 }
             }
         }
 
-        //println!("--- {} computations of {}-simplices took {}μs computation time, {}μs checking time (with {} codimension-1 cofaces added) and {}μs sweeping time (for {} cofaces)", counter, dn-1, computation_time, checking_time, num_checks, sweeping_time, num_sweeps);
     }
-
+    // check that we haven't added a simplex multiple times (eg from equidistant points)
+    if found_duplicate {
+        let mut duplicate_hash = HashMap::new();
+        for (sigma, distance) in filtration {
+            duplicate_hash.entry(sigma)
+                .and_modify(|old_dist: &mut f64| *old_dist = old_dist.min(distance))
+                .or_insert(distance);
+        }
+        filtration = duplicate_hash.into_iter().collect();
+    }   
     filtration.sort_by(|(x1, _f1), (x2, _f2)| x1.partial_cmp(x2).unwrap());
     return filtration;
 }
@@ -199,18 +189,6 @@ pub fn simplex_to_points_filtration_bypass_lower_dims(
     if dn == 1 {
         return simplex_to_vertex_filtration(splx, points.row(0).to_vec(), dk);
     }
-
-    // if splx is just a node, we only need to calculate the max distance
-    //if dk == 1 {
-    //    let meet_point = &splx.row(0);
-    //    let mut dist_sq: f64 = 0.0;
-    //    for x_ii in points.rows() {
-    //        let perp_array = meet_point - &x_ii;
-    //        let dist_ii_sq = (perp_array).dot(&perp_array);
-    //        dist_sq = dist_sq.max(dist_ii_sq);
-    //    }
-    //    return (meet_point.to_vec(), dist_sq.sqrt());
-    //}
 
     // if splx is an edge, we only need to look at pairwise cases
     if dk == 2 {
@@ -261,7 +239,9 @@ pub fn simplex_to_points_filtration_bypass_lower_dims(
 
 
     // failing this, it is hard to avoid programming the solution
-        // -- some cases can still avoid it 
+        //////
+        ////// TODO: if dn=dk then this should just be the intersection of planes with the simplex (like for edges)
+        //////
     alt_clarabel_filtration_value(splx, points, dn, dk, false)
 }
 
@@ -452,6 +432,7 @@ pub fn clarabel_filtration_value(
     // can now plug into clarabel and solve
     let settings = DefaultSettingsBuilder::default()
         .verbose(is_verbose)
+        .max_iter(2000)
         .build()
         .unwrap();
     let mut solver = DefaultSolver::new(&P, &q, &A, &b, &cones, settings).unwrap();
@@ -469,6 +450,8 @@ pub fn clarabel_filtration_value(
     let coords = Array::from_vec(coords);
     let meet_point_array = splx_transposed.dot(&coords);
     let meet_point = meet_point_array.to_vec();
+
+    println!("--- second solver took {:?} iterations and returned {:?}",solver.solution.iterations,solver.solution.status);
 
     (meet_point, dist)
 }
@@ -518,17 +501,29 @@ pub fn alt_clarabel_filtration_value(
     // can now plug into clarabel and solve
     let settings = DefaultSettingsBuilder::default()
         .verbose(is_verbose)
+        .max_step_fraction(0.98)
         .build()
         .unwrap();
     let mut solver = DefaultSolver::new(&P, &q, &A, &b, &cones, settings).unwrap();
     solver.solve();
 
-    // break up solution into distance (first term) and simplex coordinates (remaining terms)
-    let coords = Array1::from_vec(solver.solution.x);
-    let meet_point_array = coords.dot(&splx);
-    let perp_array = &meet_point_array - &x0;
+    // otherwise check no numerical errors occured and the solver worked
+    if solver.solution.status==SolverStatus::Solved {
+        // break up solution into distance (first term) and simplex coordinates (remaining terms)
+        if solver.solution.iterations > 50 {println!("Took {:?} iterations",solver.solution.iterations);}
+        let coords = Array1::from_vec(solver.solution.x);
+        let meet_point_array = coords.dot(&splx);
+        let perp_array = &meet_point_array - &x0;
 
-    return (meet_point_array.to_vec(),perp_array.dot(&perp_array).sqrt())
+        return (meet_point_array.to_vec(),perp_array.dot(&perp_array).sqrt());
+    } else {
+        // if a numerical error in the solution, revert to original SOCP formula
+        println!("Solution error on {:?}-simplex: {:?}",dn-1,solver.solution.status);
+        println!("--- objective difference {:?}",(solver.solution.obj_val - solver.solution.obj_val_dual).abs());
+        return clarabel_filtration_value(splx, points, dn, dk, splx.ncols(), is_verbose)
+    }
+
+    
 }
 
 pub fn simplex_to_vertex_filtration(

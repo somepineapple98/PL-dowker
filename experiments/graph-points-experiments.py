@@ -3,18 +3,18 @@ from random import random, gauss
 import numpy as np
 import networkx as nx
 import gudhi as gd
-from gudhi.hera import wasserstein_distance
+from gudhi.wasserstein import wasserstein_distance
 from matplotlib import pyplot as plt
 from time import time
 from tqdm import tqdm
 import polars as pol
 import os
 
-n_point_cloud = 200
+n_point_cloud = 100
 n_graph_vertices = 50
 graph_rad = 1.5
-epsilon_values = [0.5] * 100
-d = 2
+epsilon_values = [0.3]*100 + [0.4]*100 + [0.5]*100
+d = 3
 max_PH_dim = d-1
 
 num_trials = len(epsilon_values)
@@ -24,10 +24,6 @@ Compare computation speed and accuracy of PH(Dowker(X,K)) and PH(Dowker(X,Y))
     -- X is a point cloud of n points in R^d
     -- K is a random graph in R^d
     -- Y is an epsilon-dense sample of K
-
-To do:
-    -- allow different distributions for X and K
-    -- better algorithm for computing PH for sampled points
 """
 
 num_edges = []
@@ -45,7 +41,7 @@ def dist_function(bc_1,bc_2,dims=list(range(max_PH_dim+1))):
     for dim in dims:
         bars_1.append([list(bar) for dd,bar in bc_1 if dd==dim])
         bars_2.append([list(bar) for dd,bar in bc_2 if dd==dim])
-    return max([gd.bottleneck_distance(bars_1[ii],bars_2[ii]) for ii in range(len(dims))]), sum([wasserstein_distance(bars_1[ii],bars_2[ii],internal_p=1) for ii in range(len(dims))])
+    return max([gd.bottleneck_distance(bars_1[ii],bars_2[ii]) for ii in range(len(dims))]), float(sum([wasserstein_distance(np.array(bars_1[ii]),np.array(bars_2[ii]),internal_p=1) for ii in range(len(dims))]))
 
 def norm_function(bc,dims=list(range(max_PH_dim+1))):
     bars = []
@@ -55,7 +51,7 @@ def norm_function(bc,dims=list(range(max_PH_dim+1))):
         else:
             bars.append([list(bar) for dd,bar in bc if dd==dim])
 
-    return sum([wasserstein_distance(bars[ii],[],internal_p=1) for ii in range(len(dims))])
+    return float(sum([wasserstein_distance(np.array(bars[ii]),np.empty([1,2]),internal_p=1) for ii in range(len(dims))]))
 
 for epsilon in tqdm(epsilon_values):
     ### generate point cloud and random graph
@@ -69,6 +65,18 @@ for epsilon in tqdm(epsilon_values):
             if np.linalg.norm(v_ii-v_jj)<graph_rad:
                 add_vertices = add_vertices.union({ii,jj})
                 graph_edges.append(np.array([v_ii,v_jj]))
+
+    if len(graph_edges)==0:
+        print('no edges short enough')
+        ii_min,jj_min,d_min = 0,0,np.inf
+        for ii,v_ii in enumerate(original_vertices):
+            for jj in range(ii+1,n_graph_vertices):
+                v_jj = original_vertices[jj]
+                d_ii_jj = np.linalg.norm(v_ii-v_jj)
+                if d_ii_jj<d_min:
+                    ii_min,jj_min,d_min = ii,jj,d_ii_jj
+        add_vertices = add_vertices.union({ii_min,jj_min})
+        graph_edges.append(np.array([original_vertices[ii_min],original_vertices[jj_min]]))
 
     num_edges.append(len(graph_edges))
 
