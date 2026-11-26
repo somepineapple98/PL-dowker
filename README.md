@@ -1,6 +1,6 @@
 # PL Dowker
 
-PL Dowker computes the filtration of the Dowker complex $$mathcal{D}\(X,K\)$$ where $$X$$ is a finite point cloud and $$K$$ is a compact geometric simplicial complex.
+PL Dowker computes the filtration of the Dowker complex $$\mathcal{D}\(X,K\)$$ where $$X$$ is a finite point cloud and $$K$$ is a compact geometric simplicial complex.
 
 The package provides a Rust library for computing these filtrations, as well as optional Python bindings using PyO3 and maturin. Code is still being optimise, and we welcome any suggested improvements.
 
