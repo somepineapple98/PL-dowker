@@ -13,8 +13,8 @@ import os
 n_point_cloud = 100
 n_graph_vertices = 50
 graph_rad = 1.5
-epsilon_values = [0.3]*100 + [0.4]*100 + [0.5]*100
-d = 3
+epsilon_values = [0.05,0.1,0.2,0.3,0.4,0.5]
+d = 2
 max_PH_dim = d-1
 
 num_trials = len(epsilon_values)

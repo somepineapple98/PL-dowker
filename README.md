@@ -44,7 +44,7 @@ Important: If the Rust source changes, again run
 maturin develop --release
 ```
 
-## 4. Python usage
+## Python usage
 
 After installing PL Dowker in python, example code can be found in the `experiments` folder. You may need to install several common packages with `pip` to run some of these.
 - In `showcase.py` there are several simple test functions

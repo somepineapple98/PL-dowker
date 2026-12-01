@@ -10,7 +10,7 @@ import polars as pol
 from gudhi.hera import wasserstein_distance
 
 n = 100
-d_values = [3]*230
+d_values = [2]*1000
 max_PH_dim_values = [d-1 for d in d_values]
 
 num_trials = len(d_values)

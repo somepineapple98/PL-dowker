@@ -10,11 +10,11 @@ from math import factorial
 import polars as pol
 import os
 
-n_point_cloud = 100
+n_point_cloud = 200
 n_alpha_vertices = 20
-alpha = 0.75
-epsilon_values = [0.15]*100 + [0.175]*100 #+ [0.2]*100 #[0.025]*100 + [0.05]*100 + [0.075]*100 + [0.1]*100 + [0.15]*100 + [0.2]*100
-d = 3
+alpha = 0.4
+epsilon_values = [0.025,0.05,0.075,0.1,0.15,0.2]
+d = 2
 max_PH_dim = 1
 
 num_trials = len(epsilon_values)
