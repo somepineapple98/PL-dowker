@@ -1,6 +1,6 @@
 # PL Dowker
 
-PL Dowker computes the filtration of the Dowker complex $$\mathcal{D}\(X,K\)$$ where $$X$$ is a finite point cloud and $$K$$ is a compact geometric simplicial complex.
+PL Dowker computes the filtration of the Dowker complex $\mathcal{D}(X,K)$ where $$X$$ is a finite point cloud and $$K$$ is a compact geometric simplicial complex.
 
 The package provides a Rust library for computing these filtrations, as well as optional Python bindings using PyO3 and maturin. Code is still being optimise, and we welcome any suggested improvements.
 
@@ -48,9 +48,9 @@ maturin develop --release
 
 After installing PL Dowker in python, example code can be found in the `experiments` folder. You may need to install several common packages with `pip` to run some of these.
 - In `showcase.py` there are several simple test functions
-- In `accuracy-experiments.py` we compute Dowker PH for $$\mathcal{D}\(X,[0,1]^d\)$$ for $$X$$ a random point on $$[0,1]^d$$, and compute bottleneck and 1-Wasserstein distances between Dowker PH and PH of the alpha-complex filtration of $$X$$
-- In `graph-points-experiments.py` we compute Dowker PH for $$\mathcal{D}\(X,G\)$$ where $$X$$ is a random point cloud and $$G$$ is a random geometric graph, and compare this to the computational time and accuracy of computing $$\mathcal{D}\(X,Y\)$$ for $$Y$$ a subsampling of $$G$$
-- In `simplicial-points-experiments.py` we compute Dowker PH for $$\mathcal{D}\(X,K\)$$ where $$X$$ is a random point cloud and $$K$$ is a random geometric alpha-complex, and compare this to the computational time and accuracy of computing $$\mathcal{D}\(X,Y\)$$ for $$Y$$ a subsampling of $$K$$
+- In `accuracy-experiments.py` we compute Dowker PH for $$\mathcal{D}(X,[0,1]^d)$$ for $$X$$ a random point on $$[0,1]^d$$, and compute bottleneck and 1-Wasserstein distances between Dowker PH and PH of the alpha-complex filtration of $$X$$
+- In `graph-points-experiments.py` we compute Dowker PH for $$\mathcal{D}(X,G)$$ where $$X$$ is a random point cloud and $$G$$ is a random geometric graph, and compare this to the computational time and accuracy of computing $$\mathcal{D}(X,Y)$$ for $$Y$$ a subsampling of $$G$$
+- In `simplicial-points-experiments.py` we compute Dowker PH for $$\mathcal{D}(X,K)$$ where $$X$$ is a random point cloud and $$K$$ is a random geometric alpha-complex, and compare this to the computational time and accuracy of computing $$\mathcal{D}(X,Y)$$ for $$Y$$ a subsampling of $$K$$
 
 All data generated from the latter three scripts in our own performance tests is stored in the `experiments\data` subfolder for reproducibility purposes.
 
@@ -58,7 +58,8 @@ The main function to be used from PL Dowker is `full_filtration`. This takes as 
 - a list of 2D numpy arrays specifying the vertices of the (maximal) geometric simplices $$K$$
 - a 2D numpy array specifying all points in $$X$$
 - an integer specifying the maximum PH dimension to be calculated
-and outputs the filtration of $$\mathcal{D}\(X,K\)$$ as a list of `(simplex,filtration_value)` tuples. This can be directly input into Gudhi or other TDA libraries to compute PH.
+
+and outputs the filtration of $$\mathcal{D}(X,K)$$ as a list of `(simplex,filtration_value)` tuples. This can be directly input into Gudhi or other TDA libraries to compute PH.
 For example:
 ```python
 import pl_dowker as pl
@@ -96,7 +97,8 @@ PL Dowker was written with intent to bind to python, so functionality is low and
 In `src/main.rs` we have a sample calculation for computing a filtration of $$\mathcal{D}(X,K)$$ in $$\mathbb{R}^4$$ where $$X$$ is three (predefined) random points and $$K$$ is the 2-skeleton of a 3-simplex. The main function we use is `full_filtration`, which takes in
 - a vector of 2D arrays of maximal simplices of $$K$$ with data type `Vec<Array2<f64>>`
 - a 2D array (in view format) of points with data type `ArrayView2<'_, f64>`
-- a 
+- a `usize` integer specifying the maximum PH dimension to be calculated
+
 and outputs the filtaration of $$\mathcal{D}(X,K)$$ as a vector of `(simplex,filtration_value)` tuples with data type `Vec<(Vec<usize>, f64)>`
 
 If point clouds or simplices are presented as arrays, slices or vectors, they will need to be converted to Arrays like what is done in `src/main.rs`.
