@@ -83,6 +83,10 @@ dowker_filtration = pl.full_filtration(edges,point_cloud,max_PH_dim)
 st = gd.SimplexTree()
 for splx,filtration_value in dowker_filtration:
     st.insert(splx,filtration=filtration_value)
+
+## and now we can compute PH
+bc = st.persistence()
+gd.plot_persistence_diagram(bc)
 ```
 
 ## Rust usage
